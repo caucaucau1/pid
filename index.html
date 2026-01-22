@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PID算法可视化交互演示</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #f4f4f9; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        h1 { color: #333; }
+        .container { display: flex; gap: 20px; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .controls { width: 250px; display: flex; flex-direction: column; gap: 15px; }
+        .control-group { background: #f8f9fa; padding: 15px; border-radius: 8px; border: 1px solid #e9ecef; }
+        .control-group label { display: block; font-weight: bold; margin-bottom: 5px; color: #555; }
+        .slider-val { float: right; color: #007bff; font-weight: bold; }
+        input[type=range] { width: 100%; cursor: pointer; }
+        canvas { border: 1px solid #ddd; background-color: #fff; border-radius: 4px; }
+        .legend { margin-top: 10px; font-size: 0.9em; color: #666; display: flex; gap: 20px; justify-content: center;}
+        .dot { width: 10px; height: 10px; display: inline-block; border-radius: 50%; margin-right: 5px; }
+        button { background-color: #007bff; color: white; border: none; padding: 10px; border-radius: 5px; cursor: pointer; font-size: 16px; margin-top: 10px; transition: 0.3s; }
+        button:hover { background-color: #0056b3; }
+    </style>
+</head>
+<body>
+
+    <h1>PID 算法可视化交互演示</h1>
+    <p>调整 Kp, Ki, Kd 参数，观察系统如何追踪目标值。</p>
+
+    <div class="container">
+        <div class="controls">
+            <div class="control-group">
+                <label>Kp (比例)<span id="val-kp" class="slider-val">1.0</span></label>
+                <input type="range" id="kp" min="0" max="5" step="0.1" value="1.0">
+                <small style="color:#888">加快响应，但过大会震荡</small>
+            </div>
+            <div class="control-group">
+                <label>Ki (积分)<span id="val-ki" class="slider-val">0.0</span></label>
+                <input type="range" id="ki" min="0" max="0.5" step="0.001" value="0.0">
+                <small style="color:#888">消除稳态误差</small>
+            </div>
+            <div class="control-group">
+                <label>Kd (微分)<span id="val-kd" class="slider-val">0.0</span></label>
+                <input type="range" id="kd" min="0" max="50" step="1" value="0.0">
+                <small style="color:#888">抑制超调，增加稳定性</small>
+            </div>
+            <button onclick="resetSimulation()">重置系统</button>
+        </div>
+
+        <div>
+            <canvas id="pidCanvas" width="600" height="400"></canvas>
+            <div class="legend">
+                <span><span class="dot" style="background: #28a745;"></span>目标值 (Target)</span>
+                <span><span class="dot" style="background: #dc3545;"></span>实际输出 (Output)</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 初始化 Canvas
+        const canvas = document.getElementById('pidCanvas');
+        const ctx = canvas.getContext('2d');
+        let animationId;
+
+        // 系统状态变量
+        let target = 200; // 目标位置 (Y轴像素)
+        let current = 0;  // 当前位置
+        let velocity = 0; // 速度（模拟物理惯性）
+        
+        // PID 变量
+        let errorSum = 0;
+        let lastError = 0;
+
+        // 绘图历史数据
+        let history = [];
+        const maxHistory = 600; // 对应Canvas宽度
+
+        // 获取DOM元素
+        const elKp = document.getElementById('kp');
+        const elKi = document.getElementById('ki');
+        const elKd = document.getElementById('kd');
+        const valKp = document.getElementById('val-kp');
+        const valKi = document.getElementById('val-ki');
+        const valKd = document.getElementById('val-kd');
+
+        // 更新显示数值
+        [elKp, elKi, elKd].forEach(el => {
+            el.addEventListener('input', () => {
+                valKp.textContent = parseFloat(elKp.value).toFixed(1);
+                valKi.textContent = parseFloat(elKi.value).toFixed(3);
+                valKd.textContent = parseFloat(elKd.value).toFixed(1);
+            });
+        });
+
+        function resetSimulation() {
+            current = 0;
+            velocity = 0;
+            errorSum = 0;
+            lastError = 0;
+            history = [];
+            // 清空画布并重新开始
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function updatePhysics() {
+            // 1. 获取参数
+            let Kp = parseFloat(elKp.value);
+            let Ki = parseFloat(elKi.value);
+            let Kd = parseFloat(elKd.value);
+
+            // 2. PID 计算核心公式
+            let error = target - current;
+            errorSum += error;
+            let dError = error - lastError;
+            lastError = error;
+
+            // 防止积分饱和（简单限幅）
+            if(errorSum > 1000) errorSum = 1000;
+            if(errorSum < -1000) errorSum = -1000;
+
+            let output = (Kp * error) + (Ki * errorSum) + (Kd * dError);
+
+            // 3. 物理系统模拟 (将PID输出作为力应用到物体上)
+            // 模拟阻尼和惯性
+            velocity += output * 0.05; // Force -> Acceleration -> Velocity
+            velocity *= 0.90; // 阻尼/摩擦力
+            current += velocity * 0.1;
+
+            // 4. 记录历史数据用于绘图
+            history.push(current);
+            if (history.length > maxHistory) {
+                history.shift();
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 绘制目标线 (绿色)
+            ctx.beginPath();
+            ctx.strokeStyle = '#28a745';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            // 坐标变换：Canvas Y轴向下，我们需要反转一下视觉习惯
+            let visualTarget = canvas.height - target; 
+            ctx.moveTo(0, visualTarget);
+            ctx.lineTo(canvas.width, visualTarget);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 绘制实际曲线 (红色)
+            ctx.beginPath();
+            ctx.strokeStyle = '#dc3545';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < history.length; i++) {
+                let x = i; 
+                let y = canvas.height - history[i];
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            // 循环
+            updatePhysics();
+            requestAnimationFrame(draw);
+        }
+
+        // 启动
+        resetSimulation();
+        draw();
+
+    </script>
+</body>
+</html>
